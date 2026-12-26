@@ -1,0 +1,96 @@
+name: ci
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+*'
+  workflow_dispatch:
+    inputs:
+      image:
+        description: 'Only build this droplet (e.g. firefox). Empty = all.'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    outputs:
+      images: ${{ steps.list.outputs.images }}
+    steps:
+      -
+        name: Checkout
+        uses: actions/checkout@v4
+      -
+        name: List droplet dockerfiles
+        id: list
+        run: |
+          only="${{ inputs.image }}"
+          images=$(ls dockerfile-* | sed 's/^dockerfile-//' | { if [ -n "$only" ]; then grep -x "$only"; else cat; fi; } | jq -R -s -c 'split("\n") | map(select(length>0))')
+          echo "images=$images" >> "$GITHUB_OUTPUT"
+          echo "$images"
+
+  docker:
+    needs: list
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        image: ${{ fromJSON(needs.list.outputs.images) }}
+    steps:
+      -
+        name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          docker image prune -af
+      -
+        name: Checkout
+        uses: actions/checkout@v4
+      -
+        name: Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: flowcaseweb/${{ matrix.image }}
+          flavor: latest=auto
+          tags: |
+            type=raw,value=develop,enable=${{ github.ref_type != 'tag' }}
+            type=semver,pattern={{version}}
+      -
+        name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      -
+        name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      -
+        name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./dockerfile-${{ matrix.image }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: |
+            BASE_TAG=${{ github.ref_type == 'tag' && github.ref_name || 'develop' }}
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: docker
+    runs-on: ubuntu-latest
+    steps:
+      -
+        name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --title "$GITHUB_REF_NAME" --generate-notes \
+            $(case "$GITHUB_REF_NAME" in *-*) echo --prerelease;; esac)
