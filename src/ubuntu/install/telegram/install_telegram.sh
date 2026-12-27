@@ -4,8 +4,8 @@ set -ex
 # Install Telegram
 ARCH=$(arch | sed 's/aarch64/arm64/g' | sed 's/x86_64/amd64/g')
 if [ "${ARCH}" == "arm64" ] ; then
-  # Telegram is not available for noble aarch64
-  if grep -q "VERSION_CODENAME=noble" /etc/os-release; then
+  # Telegram is not available for noble, trixie and resolute aarch64
+  if grep -q "VERSION_CODENAME=noble" /etc/os-release || grep -q "VERSION_CODENAME=trixie" /etc/os-release || grep -q "VERSION_CODENAME=resolute" /etc/os-release; then
     exit 0
   fi
   apt-get update
@@ -17,11 +17,11 @@ if [ "${ARCH}" == "arm64" ] ; then
   fi
   chmod +x $HOME/Desktop/telegram.desktop
 else
-  wget -O /tmp/telegram.tgz "https://telegram.org/dl/desktop/linux"
+  curl -L https://telegram.org/dl/desktop/linux -o /tmp/telegram.tgz
   tar -xvf /tmp/telegram.tgz -C /opt/
   rm -rf /tmp/telegram.tgz
 
-  wget -O /opt/Telegram/telegram_icon.png https://kasm-static-content.s3.amazonaws.com/icons/telegram.png
+  curl -L https://kasm-static-content.s3.amazonaws.com/icons/telegram.png -o /opt/Telegram/telegram_icon.png
   cat >/usr/share/applications/telegram.desktop <<EOL
 [Desktop Entry]
 Version=1.0
